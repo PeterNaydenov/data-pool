@@ -3,3 +3,9 @@
 coverage
 package-lock.json
 test
+graphify-out
+.graphify_*
+rollup.config.js
+vitest.config.js
+tsconfig.json
+scripts

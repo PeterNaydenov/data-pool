@@ -1,9 +1,5 @@
 function setComputed ( dependencies ) {
     const { signalStores, db, signalNest } = dependencies
-    const sn = signalStores.reduce ( (res,name) => {
-                    res[name] = db[name]
-                    return res
-                }, {})
 
     return ([k,store='default'], fn, ...args ) => {
                 if ( !signalStores.includes ( store ) ) { 

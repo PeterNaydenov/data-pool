@@ -38,7 +38,7 @@ function setData ( dependencies ) {
                     if ( ttl ) {  
                                 const timeoutID = timeouts[ PID ];
                                 if ( timeoutID )   clearTimeout ( timeoutID )
-                                timeouts[ ID ] = setTimeout ( () => delete db[store][location], ttl )
+                                timeouts[ PID ] = setTimeout ( () => delete db[store][location], ttl )
                         }
                     return true
             } // else !isValid

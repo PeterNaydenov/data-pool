@@ -22,28 +22,35 @@
 
 
 /**
+ * Data record address: [ key, storeName ]. Key can contain '/' to separate the data identifier from extensions.
+ * Store name is 'default' when omitted.
+ * @typedef {[key: string, store?: string]} KeyRequest
+ */
+
+/**
  * @typedef {Object} DataPoolAPI
- * @property {function(): string[]} list - Returns list of all existing stores.
- * @property {function(string|Array): boolean} has - Checks if store or store-key exists.
- * @property {function(Array): any} get - Returns requested data or fetches from API.
- * @property {function(Array, any, function?): boolean} set - Creates or updates a data record.
- * @property {function(Array, function): void} setComputed - Creates a computed property in signal stores.
- * @property {function(function): void} setEffect - Creates a signal effect.
- * @property {function(string|string[]): void} setSignalStore - Defines stores as signal stores.
- * @property {function(string, Object): void} importStore - Adds data as a store.
- * @property {function(string): Object|null} exportStore - Exports store as an object.
- * @property {function(string, function): void} on - Listens for store changes.
- * @property {function(Object): void} addApi - Associates APIs with data-pool.
- * @property {function(string): void} removeApi - Removes API associations.
- * @property {function(Array, number): void} setUpdate - Sets recurring updates for API records.
- * @property {function(Array): void} removeUpdate - Removes recurring updates.
- * @property {function(Array, number): void} setTTL - Sets TTL for a record.
- * @property {function(Array): void} removeTTL - Removes TTL.
- * @property {function(Array, function): void} setDummy - Sets dummy data source.
- * @property {function(Array): void} removeDummy - Removes dummy data source.
- * @property {function(Array): void} setNoCache - Sets no-cache for a record.
- * @property {function(Array): void} removeNoCache - Removes no-cache setting.
- * @property {function(string?|Array?): void} flush - Flushes data from stores.
+ * @property {() => string[]} list - Returns list of all existing stores.
+ * @property {(request: string | KeyRequest | KeyRequest[]) => boolean} has - Checks if store or store-key exists.
+ * @property {(request: KeyRequest | KeyRequest[], ...args: any[]) => any} get - Returns requested data or fetches from API.
+ * @property {(request: KeyRequest, data: any, validationFn?: (data: any) => boolean) => boolean} set - Creates or updates a data record.
+ * @property {(request: KeyRequest, fn: (...args: any[]) => any, ...args: any[]) => boolean} setComputed - Creates a computed property in signal stores.
+ * @property {(request: KeyRequest | KeyRequest[], fn: (...args: any[]) => any, ...args: any[]) => void} setEffect - Creates a signal effect.
+ * @property {(stores: string | string[]) => string[]} setSignalStore - Defines stores as signal stores. Returns list of all signal stores.
+ * @property {(store: string, data: Record<string, any>) => void} importStore - Adds data as a store.
+ * @property {(store: string) => Record<string, any> | null} exportStore - Exports store as an object.
+ * @property {(event: string, fn: (...args: any[]) => any) => void} on - Listens for store changes.
+ * @property {(apis: Record<string, any>) => void} addApi - Associates APIs with data-pool.
+ * @property {(names: string) => void} removeApi - Removes API associations.
+ * @property {(request: KeyRequest, interval: number) => void} setUpdate - Sets recurring updates for API records.
+ * @property {(request: KeyRequest) => void} removeUpdate - Removes recurring updates.
+ * @property {(request: KeyRequest, ...args: any[]) => Promise<void>} update - Requests fresh data from the related API.
+ * @property {(request: KeyRequest, ttl: number) => void} setTTL - Sets TTL for a record.
+ * @property {(request: KeyRequest) => void} removeTTL - Removes TTL.
+ * @property {(request: KeyRequest, dummy: any) => void} setDummy - Sets dummy data source. Functions are called on every request.
+ * @property {(request: KeyRequest) => void} removeDummy - Removes dummy data source.
+ * @property {(request: KeyRequest) => void} setNoCache - Sets no-cache for a record.
+ * @property {(request: KeyRequest) => void} removeNoCache - Removes no-cache setting.
+ * @property {(target?: string | [key?: string | null, store?: string]) => void} flush - Flushes data from stores.
  */
 
 

@@ -4,7 +4,7 @@ function readKey ( k ) {
         let kList = k.split ( '/' );
         location = k
         if ( kList.length > 1 ) {
-                    key = k[0]
+                    key = kList[0]
                     ext = kList.slice ( 1 ).join ( '/' )
             }
         else {

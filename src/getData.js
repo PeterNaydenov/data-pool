@@ -1,3 +1,7 @@
+import saveApiResult from './saveApiResult.js'
+
+
+
 function getData ( dependencies ) {
     const {
               db
@@ -50,10 +54,10 @@ return function getData ( ks,  ...args ) {
                     if ( !existingStore )   db[store] = {}
                     if ( !cache ) {
                                 if ( apiDB[store] && apiDB[store][key] ) {   // When api method exists
-                                                Promise.resolve (apiDB[store][key](...args))   // store -> api name, data -> api method, args -> method arguments
+                                                new Promise ( resolve => resolve ( apiDB[store][key](...args) ))   // store -> api name, data -> api method, args -> method arguments
                                                         .then ( r => {
                                                                     if ( withCache ) {
-                                                                            db[store][location] = r
+                                                                            saveApiResult ( dependencies, store, location, r )
                                                                             if ( ttl ) {  
                                                                                     const timeoutID = timeouts[ PID ];
                                                                                     if ( timeoutID )   clearTimeout ( timeoutID ) 
@@ -63,11 +67,11 @@ return function getData ( ks,  ...args ) {
                                                                     if ( interval ) {
                                                                             const activeInterval = intervals [ PID ];
                                                                             if ( activeInterval )   clearTimeout ( activeInterval )
-                                                                            intervals[ PID ] = setTimeout ( () => eBus.emit ( 'update', arguments ) , interval )  
+                                                                            intervals[ PID ] = setTimeout ( () => eBus.emit ( 'update', [ [k, store], ...args ] ) , interval )  
                                                                         }
                                                                     eBus.emit ( store, location, undefined, walk({data:r}))
                                                                     task.done ( walk({data:r})  )
-                                                            })
+                                                            }, err => task.cancel ( err ))
                                                 return task.promise
                                     }
                                 return  null 

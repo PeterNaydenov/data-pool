@@ -2,6 +2,24 @@
 
 
 
+### 2.3.0 ( 2026-10-11 )
+- [x] Fix: Type definitions were invalid. Rewritten for TypeScript 4.7+, with separate types for import and require;
+- [x] Fix: CommonJS build failed with "signals is not a function";
+- [x] Fix: Keys with extension ('getProduct/12') did not reach the API method. TTL, dummy, update and no-cache settings of the key apply to all its extensions;
+- [x] Fix: API results in signal stores are saved as signals;
+- [x] Fix: 'update' sends arguments to the API method as a list, respects no-cache and creates missing stores;
+- [x] Fix: Interval updates work when the record was requested together with other keys;
+- [x] Fix: 'removeApi' removes only updates of the named API;
+- [x] Fix: TTL of a record with extension could delete newer data;
+- [x] Breaking: Failed API requests reject the result of 'get' and 'update'. Before, the promise never resolved;
+- [x] Package: Removed generated files (graphify-out) and configs from the npm package. Added subpath exports for 'dist', 'src' and 'types';
+- [x] Docs: Added 'pool.update' and API error handling. Fixed the 'removeApi' example;
+- [x] Dependency update. @peter.naydenov/signals@1.5.1;
+- [x] Dependency update. @peter.naydenov/notice@2.6.1;
+- [x] Dependency update. @peter.naydenov/walk@7.0.1;
+
+
+
 ### 2.2.3 ( 2026-09-27 )
 - [x] Dependency update. @peter.naydenov/walk@6.1.0;
 - [x] Dependency update. @peter.naydenov/signals@1.4.0;

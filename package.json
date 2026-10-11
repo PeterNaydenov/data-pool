@@ -9,17 +9,26 @@
   "type": "module",
   "exports": {
     ".": {
-      "import": "./dist/data-pool.esm.mjs",
-      "require": "./dist/data-pool.cjs",
-      "browser": "./dist/data-pool.umd.js",
-      "types": "./types/main.d.ts"
-    }
+      "import": {
+        "types": "./types/main.d.ts",
+        "default": "./dist/data-pool.esm.mjs"
+      },
+      "require": {
+        "types": "./types/main.d.cts",
+        "default": "./dist/data-pool.cjs"
+      },
+      "default": "./dist/data-pool.esm.mjs"
+    },
+    "./package.json": "./package.json",
+    "./dist/*": "./dist/*",
+    "./src/*": "./src/*",
+    "./types/*": "./types/*"
   },
   "scripts": {
     "test": "vitest run",
     "cover": "vitest run --coverage",
     "build": "rollup -c && npm run build:types",
-    "build:types": "tsc"
+    "build:types": "tsc && node scripts/build-cts-types.js"
   },
   "repository": {
     "type": "git",
@@ -35,15 +44,15 @@
   "devDependencies": {
     "@rollup/plugin-commonjs": "^29.0.3",
     "@rollup/plugin-node-resolve": "^16.0.3",
-    "@vitest/coverage-v8": "^5.0.2",
-    "rollup": "^4.63.5",
+    "@vitest/coverage-v8": "^5.0.3",
+    "rollup": "^4.64.5",
     "typescript": "^7.0.2",
-    "vitest": "^5.0.2"
+    "vitest": "^5.0.3"
   },
   "dependencies": {
-    "@peter.naydenov/notice": "^2.5.0",
-    "@peter.naydenov/signals": "^1.4.0",
-    "@peter.naydenov/walk": "^6.1.0",
+    "@peter.naydenov/notice": "^2.6.1",
+    "@peter.naydenov/signals": "^1.5.1",
+    "@peter.naydenov/walk": "^7.0.1",
     "ask-for-promise": "^3.2.0"
   },
   "overrides": {

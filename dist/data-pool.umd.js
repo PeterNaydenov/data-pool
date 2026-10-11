@@ -411,7 +411,7 @@
   function findType ( x ) {
       if ( x == null              )   return 'simple' // null and undefined
       if ( x.nodeType             )   return 'simple' // DOM node
-      if ( x instanceof Array     )   return 'array'
+      if ( Array.isArray ( x )     )   return 'array'
       if ( typeof x === 'object'  ) {
           // Built-in object types whose data lives outside the own-enumerable-string-key
           // model that walk uses. Treated as 'simple' so the value is preserved by
@@ -431,11 +431,10 @@
    } // findType func.
 
   function validateForInsertion ( k, result ) {
-      const inArray = result instanceof Array;
-      if ( !inArray )   return false
-      const isNumber = !isNaN ( k );
-      if ( isNumber )   return true
-      else              return false
+      if ( !Array.isArray ( result ) )   return false
+      const index = Number ( k );
+      // Array indexes are canonical decimal strings from 0 through 2^32 - 2.
+      return Number.isInteger ( index ) && index >= 0 && index < 4294967295 && String ( index ) === k
   } // validateForInsertion func.
 
   // Plain assignment of a '__proto__' key triggers the inherited setter and
@@ -445,152 +444,353 @@
       else                       target[k] = value;
   } // setKey func.
 
-  function copyObject ( resource, result, extend, cb, breadcrumbs, ...args ) {
+  const instructions$1 = new WeakSet ();
+
+
+  /**
+   *  Private instruction created by the FINISH helper.
+   *
+   *  @typedef {object} FinishInstruction
+   *  @property {*} value
+   *  @property {boolean} hasValue
+   */
+
+  /**
+   *  Stop the entire walk. Omit the current value when no argument is
+   *  supplied. From objectCallback, a supplied value selects the final
+   *  branch for key callbacks with isFinished true. From keyCallback,
+   *  include the supplied value directly and stop immediately.
+   *
+   *  @param {*} [value] - Final value or branch.
+   *  @returns {FinishInstruction}
+   */
+  function FINISH ( value ) {
+      const instruction = Object.freeze ({ value, hasValue:arguments.length > 0 });
+      instructions$1.add ( instruction );
+      return instruction
+  } // FINISH func.
+
+
+
+  function isFinish ( value ) {
+      return instructions$1.has ( value )
+  } // isFinish func.
+
+  function createCallbackArgs ( value, key, IGNORE, breadcrumbs, parentPath, settings ) {
+      if ( settings.breadcrumbs && settings.parentPath )   return { value, key, breadcrumbs, parentPath, IGNORE, FINISH }
+      if ( settings.breadcrumbs )                         return { value, key, breadcrumbs, IGNORE, FINISH }
+      if ( settings.parentPath )                          return { value, key, parentPath, IGNORE, FINISH }
+      return { value, key, IGNORE, FINISH }
+  } // createCallbackArgs func.
+
+  const instructions = new WeakSet ();
+
+
+  /**
+   *  Private instruction created by the PASS helper.
+   *
+   *  @typedef {object} PassInstruction
+   *  @property {*} value
+   *  @property {boolean} hasValue
+   */
+
+  /**
+   *  Use the current value, or a supplied replacement, without its
+   *  immediate key callbacks. Nested object callbacks continue normally.
+   *
+   *  @param {*} [value] - Replacement value. Omit to keep the current value.
+   *  @returns {PassInstruction}
+   */
+  function PASS ( value ) {
+      const instruction = Object.freeze ({ value, hasValue:arguments.length > 0 });
+      instructions.add ( instruction );
+      return instruction
+  } // PASS func.
+
+
+
+  function isPass ( value ) {
+      return instructions.has ( value )
+  } // isPass func.
+
+  const instruction = Symbol ( 'ignore___' );
+
+
+  /**
+   *  Remove the current key or the entire current object/array branch.
+   *
+   *  @returns {symbol}
+   */
+  function IGNORE () {
+      return instruction
+  } // IGNORE func.
+
+
+
+  function isIgnore ( value ) {
+      return value === instruction
+  } // isIgnore func.
+
+  function copyObject ( resource, result, extend, cb, breadcrumbs, settings, control, parentPath, pass, parent, ancestors, ...args ) {
       let
             [ keyCallback, objectCallback ] = cb
           , keys = Object.keys ( resource )
+          , parents = settings.detectCycles ? { data:resource, location:result, parent, depth:parent ? parent.depth + 1 : 0 } : undefined
+          , last = false
           ;
 
-      keys.forEach ( k => {
+      if ( ancestors )   ancestors.set ( resource, parents );
+
+      for ( let index = 0; index < keys.length && !last; index++ ) {
+                      const k = keys[index];
                       let
-                            type = findType(resource[k])
-                          , item  = resource[k]
-                          , resultIsArray = (findType (result) === 'array')
-                          , keyNumber = !isNaN ( k )
-                          , IGNORE = Symbol ( 'ignore___' )
-                          , br = `${breadcrumbs}/${k}`
+                            item = resource[k]
+                          , type = findType ( item )
+                          , canInsert = settings.copy && validateForInsertion ( k, result )
+                          , br = settings.breadcrumbs && ( type !== 'simple' || ( !pass && keyCallback ) ) ? `${breadcrumbs}/${k}` : undefined
+                          , passChild = false
                           ;
 
-                      if ( type !== 'simple' && objectCallback ) {
-                                          item = objectCallback ({ value:item, key:k, breadcrumbs: br, IGNORE }, ...args );
-                                          if ( item === IGNORE )   return
+                      if ( type !== 'simple' && objectCallback && !control.isFinished ) {
+                                          const callbackArgs = createCallbackArgs ( item, k, IGNORE, br, parentPath, settings );
+                                          callbackArgs.PASS = PASS;
+                                          const replacement = objectCallback ( callbackArgs, ...args );
+                                          if ( isFinish ( replacement ) ) {
+                                                  if ( !replacement.hasValue || !keyCallback ) {
+                                                          finish ( replacement, result, k, canInsert, settings, control );
+                                                          return parents
+                                                      }
+                                                  // Discard unrelated pending work. Only the selected
+                                                  // final branch may schedule further containers.
+                                                  extend.length = 0;
+                                                  control.restart = true;
+                                                  control.isFinished = true;
+                                                  last = true;
+                                                  item = replacement.value;
+                                              }
+                                          else if ( isIgnore ( replacement ) )   continue
+                                          else if ( isPass ( replacement ) ) {
+                                                  passChild = true;
+                                                  if ( replacement.hasValue )   item = replacement.value;
+                                              }
+                                          else    item = replacement;
                                           type = findType ( item );
                           }
 
                       if ( type === 'simple' ) {
-                                      if ( !keyCallback ) {
-                                              const canInsert = validateForInsertion ( k, result );  // Find if it's array or object?
+                                      if ( passChild || ( pass && !control.isFinished ) || !keyCallback ) {
+                                              if ( !settings.copy )   continue
                                               if ( canInsert )    result.push ( item );     // It's an array
                                               else                setKey ( result, k, item ); // It's an object
-                                              return
+                                              continue
                                           }
-                                      let keyRes = keyCallback ({ value:item, key:k, breadcrumbs: br, IGNORE }, ...args );
-                                      if ( keyRes === IGNORE )   return
+                                      const callbackArgs = createCallbackArgs ( item, k, IGNORE, br, parentPath, settings );
+                                      callbackArgs.isFinished = control.isFinished;
+                                      let keyRes = keyCallback ( callbackArgs, ...args );
+                                      if ( isFinish ( keyRes ) ) {
+                                              finish ( keyRes, result, k, canInsert, settings, control );
+                                              return parents
+                                          }
+                                      if ( isIgnore ( keyRes ) )   continue
                                       // Re-type the returned value. A plain object/array returned from
-                                      // keyCallback is walked into via the same extend mechanism used for
+                                      // keyCallback is walked into via the same work queue used for
                                       // original nested values; built-in types (Date, Map, Set, etc.) are
                                       // still 'simple' and stored by reference.
                                       const newType = findType ( keyRes );
                                       if ( newType === 'simple' ) {
-                                              const canInsert = validateForInsertion ( k, result );  // Find if it's array or object?
+                                              if ( !settings.copy )   continue
                                               if ( canInsert )    result.push ( keyRes );      // It's an array
                                               else                setKey ( result, k, keyRes ); // It's an object
-                                              return
+                                              continue
                                           }
-                                      if ( newType === 'object' ) {
-                                              const newObject = {};
-                                              if ( resultIsArray && keyNumber )   result.push ( newObject );
-                                              else                                setKey ( result, k, newObject );
-                                              extend.push ( generateList ( keyRes, newObject, extend, cb, br, args ) );
-                                              return
-                                          }
-                                      if ( newType === 'array' ) {
-                                              const newArray = [];
-                                              if ( resultIsArray && keyNumber )   result.push ( newArray );
-                                              else                                setKey ( result, k, newArray );
-                                              extend.push ( generateList ( keyRes, newArray, extend, cb, br, args ) );
-                                              return
-                                          }
+                                      item = keyRes;
+                                      type = newType;
+                          }
+
+                      const circular = settings.detectCycles ? findParent ( item, parents, ancestors ) : undefined;
+                      if ( circular ) {
+                              if ( !settings.copy )   continue
+                              if ( canInsert )   result.push ( circular.location );
+                              else               setKey ( result, k, circular.location );
+                              continue
                           }
 
                       if ( type === 'object' ) {
-                              const newObject = {};
-                              if ( resultIsArray && keyNumber )   result.push ( newObject );
-                              else                                setKey ( result, k, newObject );
-                              extend.push ( generateList ( item, newObject,  extend, cb, br, args ) );
+                              const newObject = settings.copy ? {} : undefined;
+                              if ( settings.copy ) {
+                                      if ( canInsert )   result.push ( newObject );
+                                      else               setKey ( result, k, newObject );
+                                  }
+                              extend.push ( createJob ( item, newObject, br, parentPath, k, passChild, parents ) );
                          }
 
                       if ( type === 'array' ) {
-                              const newArray = [];
-                              if ( resultIsArray && keyNumber )   result.push ( newArray );
-                              else                                setKey ( result, k, newArray );
-                              extend.push ( generateList( item, newArray, extend, cb, br, args ) );
+                              const newArray = settings.copy ? [] : undefined;
+                              if ( settings.copy ) {
+                                      if ( canInsert )   result.push ( newArray );
+                                      else               setKey ( result, k, newArray );
+                                  }
+                              extend.push ( createJob ( item, newArray, br, parentPath, k, passChild, parents ) );
                           }
-              });
+              }
+      return parents
   } // copyObject func.
 
 
 
-  function* generateList ( data, location, ex, callback, breadcrumbs, args ) {
-      yield copyObject ( data , location, ex, callback, breadcrumbs, ...args );
-  } // generateList func.
+  function finish ( instruction, result, k, canInsert, settings, control ) {
+      control.finished = true;
+      if ( !settings.copy || !instruction.hasValue )   return
+      if ( canInsert )   result.push ( instruction.value );
+      else               setKey ( result, k, instruction.value );
+  } // finish func.
+
+
+
+  function createJob ( data, location, breadcrumbs, parentPath, key, pass, parent ) {
+      return { data, location, breadcrumbs, parentPath, key, pass, parent }
+  } // createJob func.
+
+
+
+  function findParent ( data, parent, ancestors ) {
+      if ( ancestors )   return ancestors.get ( data )
+      for ( let current = parent; current; current = current.parent ) {
+              if ( current.data === data )   return current
+          }
+  } // findParent func.
 
   /**
-   *  Sentinel value passed to callbacks. Return it from a callback to drop
-   *  the current key from the result. A fresh symbol is created on every
-   *  callback call, so always return the value that was handed to you.
+   *  Private sentinel returned by IGNORE().
    *
    *  @typedef {symbol} IgnoreToken
    */
 
   /**
-   *  Arguments object received by both `keyCallback` and `objectCallback`.
+   *  Call and return the result to drop the current key or entire branch.
+   *
+   *  @callback IgnoreFunction
+   *  @returns {IgnoreToken}
+   */
+
+  /**
+   *  Call with no arguments to keep the current value, or pass a replacement.
+   *  Return the instruction from `objectCallback` to skip `keyCallback` on
+   *  its immediate properties. Nested objects and arrays continue normally.
+   *
+   *  @callback PassFunction
+   *  @param {*} [value]
+   *  @returns {import('./pass.js').PassInstruction}
+   */
+
+  /**
+   *  Call and return the instruction to stop the entire walk.
+   *  With no argument, omit the current value. From objectCallback, a
+   *  supplied value is the final branch: key callbacks run with isFinished
+   *  true, without further object callbacks. From keyCallback, include the
+   *  supplied value directly and stop immediately.
+   *
+   *  @callback FinishFunction
+   *  @param {*} [value]
+   *  @returns {import('./finish.js').FinishInstruction}
+   */
+
+  /**
+   *  Shared arguments received by `keyCallback` and `objectCallback`.
    *
    *  @typedef {object} CallbackArgs
    *  @property {*}          value        - The current value being processed.
    *  @property {string}     key          - Property key as a string.
-   *  @property {string}     breadcrumbs  - Slash-delimited path to the current key, starting with `root` (e.g. `"root/props/age"`).
-   *  @property {IgnoreToken} IGNORE      - Return this from the callback to drop the current key from the result.
+   *  @property {string}     [breadcrumbs] - Slash-delimited path including the current key. Absent when `settings.breadcrumbs` is false.
+   *  @property {ReadonlyArray<string>} [parentPath] - Read-only path to the parent, excluding the current key. Absent when `settings.parentPath` is false.
+   *  @property {IgnoreFunction} IGNORE   - Return IGNORE() from the callback to drop the current key from the result.
+   *  @property {FinishFunction} FINISH   - Return FINISH() to omit the current value and stop, or FINISH(value) to select a final value.
    */
 
   /**
-   *  Called once per primitive property (string, number, bigint, boolean,
+   *  @typedef {CallbackArgs & { isFinished: boolean }} KeyCallbackArgs
+   */
+
+  /**
+   *  @typedef {CallbackArgs & { PASS: PassFunction }} ObjectCallbackArgs
+   */
+
+  /**
+   *  Called once per primitive property unless its immediate parent returns
+   *  `PASS()` or `PASS(value)` from `objectCallback`. A selected final branch
+   *  runs its key callbacks with isFinished true regardless of earlier PASS.
+   *  Types: string, number, bigint, boolean,
    *  symbol, null, undefined, function, Date, RegExp, Map, Set, WeakMap,
-   *  WeakSet, ArrayBuffer, DataView, typed arrays, DOM nodes).
+   *  WeakSet, ArrayBuffer, DataView, typed arrays, DOM nodes.
    *
-   *  Return the new value to store, or `IGNORE` to drop the key:
+   *  Return the new value to store, or `IGNORE()` to drop the key:
    *    - return a primitive (or a built-in like `Date`/`Map`/`Set`) → stored as-is by reference;
    *    - return a plain object or array → walk continues into it with the other callback applied to its children;
-   *    - return `IGNORE` → that key is dropped from the result.
+   *    - return `IGNORE()` → that key is dropped from the result.
+   *    - return `FINISH()` → omit the current value and stop the entire walk;
+   *    - return `FINISH(value)` → store the supplied value directly and stop, without visiting its contents.
+   *  With settings.copy false, no values are stored; returned containers
+   *  still control what gets visited.
    *
    *  @callback KeyCallback
-   *  @param {CallbackArgs} args
+   *  @param {KeyCallbackArgs} args - isFinished is true while processing the final branch selected by objectCallback; otherwise false.
    *  @param {...*}         rest - Any extra arguments passed to `walk()` are forwarded to the callback.
    *  @returns {*}
    */
 
   /**
-   *  Called once per object or array property, including the root.
+   *  Called once per object or array property, including the root, during
+   *  ordinary traversal. No further object callbacks run in a selected final branch.
    *  The returned value becomes the new value at that key:
    *    - return an object or array → walk continues into it with the other callbacks;
-   *    - return a primitive        → it is stored as the value, no further walking;
-   *    - return `IGNORE`           → the key is dropped from the result.
+   *    - return a primitive        → passed to `keyCallback` when active, otherwise stored as-is;
+   *    - return `IGNORE()`         → the key is dropped from the result.
+   *    - return `PASS()`           → keep the current object/array without its immediate key callbacks; nested callbacks continue normally.
+   *    - return `PASS(value)`      → use the replacement with the same rule; simple replacements are stored directly.
+   *    - return `FINISH()`         → omit the current branch and stop the entire walk.
+   *    - return `FINISH(value)`    → process only this final branch with keyCallback and isFinished true, then stop. Without keyCallback, include the value directly.
+   *  With settings.copy false, returned values control traversal without
+   *  being stored in a result or assigned to the source.
    *
    *  @callback ObjectCallback
-   *  @param {CallbackArgs} args
+   *  @param {ObjectCallbackArgs} args
    *  @param {...*}         rest
    *  @returns {*}
    */
 
   /**
+   *  Optional controls for copying, callback paths, and circular-reference checks.
+   *
+   *  @typedef {object} Settings
+   *  @property {boolean} [copy]        - Defaults to true. Only false disables result creation; callbacks still run and walk returns undefined.
+   *  @property {boolean} [breadcrumbs] - Defaults to true. Only false disables breadcrumbs preparation. Without callbacks no breadcrumbs are prepared, whatever this setting says.
+   *  @property {boolean} [parentPath]  - Defaults to true. Only false disables parent-path preparation. Without callbacks no parent paths are prepared, whatever this setting says.
+   *  @property {boolean} [detectCycles] - Defaults to true. Only false disables circular-reference checks and their bookkeeping; visited data and replacements must then be acyclic or callbacks must prune cyclic branches.
+   */
+
+  /**
    *  @typedef {object} Options
-   *  @property {*}             data           - Required. Any JS data structure that will be copied.
+   *  @property {*}             data           - Required. Any JS data structure that will be walked.
    *  @property {KeyCallback}    [keyCallback]    - Optional. Executed on each primitive property.
    *  @property {ObjectCallback} [objectCallback] - Optional. Executed on each object/array property, including the root.
+   *  @property {Settings}       [settings]       - Optional. Disable copying, unused callback metadata, or cycle detection with false.
    */
 
 
   /**
    *  Walk
    *
-   *  Creates an immutable copy of a deep JavaScript data structure.
-   *  Two optional callbacks run during the walk and can mask, filter, or
-   *  substitute values as the result is built.
+   *  Walks through a deep JavaScript data structure, building a copy by default.
+   *  Two optional callbacks can mask, filter, substitute, or collect values.
+   *  Set settings.copy to false to walk without building a result.
+   *  By default, circular references point to the ancestor copy without visiting its contents again.
+   *  Return FINISH() or FINISH(value) from either callback to stop early.
+   *  When copying, the result contains only work completed before stopping.
    *
    *  @function walk
-   *  @param {Options} options   - Required. Object with required `data` property and two optional callback functions: `keyCallback` and `objectCallback`.
+   *  @param {Options} options   - Required. Object with `data`, optional callbacks, and optional `settings`.
    *  @param {...*}    args      - Optional. Additional arguments forwarded to both callbacks.
-   *  @returns {*}               - Created immutable copy of `options.data`.
+   *  @returns {*}               - Created result, or undefined when settings.copy is false.
    *  @example
    *  let result = walk ({
    *      data: someData,
@@ -604,46 +804,120 @@
    */
   function walk (options,...args) {
       let
-            { data:origin, keyCallback, objectCallback } = options
+            { data:origin, keyCallback, objectCallback, settings:config } = options
           , type = findType ( origin )
           , result
           , extend = []
-          , breadcrumbs = 'root'
+          , ancestors
+          , parent
+          , control = { finished:false, isFinished:false, restart:false }
+          , hasCallbacks = !!( keyCallback || objectCallback )
+          , settings = {
+                            copy         : config?.copy !== false
+                          , breadcrumbs  : hasCallbacks && config?.breadcrumbs !== false
+                          , parentPath   : hasCallbacks && config?.parentPath !== false
+                          , detectCycles : config?.detectCycles !== false
+                      }
+          , breadcrumbs = settings.breadcrumbs ? 'root' : undefined
+          , parentPath = settings.parentPath && type !== 'simple' ? Object.freeze ([ 'root' ]) : undefined
+          , pass = false
           , cb = [ keyCallback, objectCallback ]
           ;
 
       if ( type !== 'simple' && objectCallback ) {   // Root object callback. Executed before the result is allocated, so it can replace the root with anything.
-              const IGNORE = Symbol ( 'ignore___' );
-              const replacement = objectCallback ({ value:origin, key:'root', breadcrumbs, IGNORE }, ...args );
-              if ( replacement === IGNORE )   return ( type === 'array' ) ? [] : {}
-              origin = replacement;
+              const rootParent = settings.parentPath ? Object.freeze ( [] ) : undefined;
+              const callbackArgs = createCallbackArgs ( origin, 'root', IGNORE, breadcrumbs, rootParent, settings );
+              callbackArgs.PASS = PASS;
+              const replacement = objectCallback ( callbackArgs, ...args );
+              if ( isFinish ( replacement ) ) {
+                      if ( !replacement.hasValue ) {
+                              if ( !settings.copy )   return
+                              return ( type === 'array' ) ? [] : {}
+                          }
+                      if ( !keyCallback )   return settings.copy ? replacement.value : undefined
+                      control.isFinished = true;
+                      origin = replacement.value;
+                  }
+              else if ( isIgnore ( replacement ) ) {
+                      if ( !settings.copy )   return
+                      return ( type === 'array' ) ? [] : {}
+                  }
+              else if ( isPass ( replacement ) ) {
+                      pass = true;
+                      if ( replacement.hasValue )   origin = replacement.value;
+                  }
+              else    origin = replacement;
               type = findType ( origin );
           }
 
       switch ( type ) {
               case 'array'  :
-                                  result = [];
-                                  copyObject ( origin, result, extend, cb, breadcrumbs, ...args );
+                                  result = settings.copy ? [] : undefined;
+                                  parent = copyObject ( origin, result, extend, cb, breadcrumbs, settings, control, parentPath, pass, undefined, ancestors, ...args );
                                   break
               case 'object' :
-                                  result = {};
-                                  copyObject ( origin, result, extend, cb, breadcrumbs, ...args );
+                                  result = settings.copy ? {} : undefined;
+                                  parent = copyObject ( origin, result, extend, cb, breadcrumbs, settings, control, parentPath, pass, undefined, ancestors, ...args );
                                   break
               case 'simple' :
-                                  return origin
+                                  return settings.copy ? origin : undefined
           } // switch type
 
-      for ( const plus of extend ) {   plus.next(); }
+      for ( let index = 0; index < extend.length && !control.finished; ) {
+              const job = extend[index];
+              extend[index] = undefined;
+              control.restart = false;
+              if ( settings.detectCycles )   ancestors = moveParents ( parent, job.parent, ancestors );
+              const path = settings.parentPath ? Object.freeze ([ ...job.parentPath, job.key ]) : undefined;
+              parent = copyObject ( job.data, job.location, extend, cb, job.breadcrumbs, settings, control, path, job.pass, job.parent, ancestors, ...args );
+              index = control.restart ? 0 : index + 1;
+          }
       return result
   } // walk func.
 
+
+
+  function moveParents ( current, target, ancestors ) {
+      // Shallow branches need only a short parent-chain scan. Queue order
+      // moves through increasing depths, so the lookup is built once.
+      if ( !ancestors ) {
+              if ( target.depth < 32 )   return
+              ancestors = new WeakMap();
+              for ( let parent = target; parent; parent = parent.parent ) {
+                      ancestors.set ( parent.data, parent );
+                  }
+              return ancestors
+          }
+
+      const pending = [];
+
+      // Keep only the target branch's ancestors in the lookup. Both chains
+      // share the root, so they meet before either chain runs out.
+      while ( current !== target ) {
+              if ( current.depth >= target.depth ) {
+                      ancestors.delete ( current.data );
+                      current = current.parent;
+                  }
+              else {
+                      pending.push ( target );
+                      target = target.parent;
+                  }
+          }
+
+      for ( let index = pending.length - 1; index >= 0; index-- ) {
+              const parent = pending[index];
+              ancestors.set ( parent.data, parent );
+          }
+      return ancestors
+  } // moveParents func.
+
   function notice () {
-      
+
                       let
                             scroll     = Object.assign ( Object.create(null), {'*':[]} )  // General events with their subscribers. Null prototype - event names like '__proto__' are safe
                           , scrollOnce = Object.create ( null )  // Single events with their subscribers
                           , ignore     = new Set ()  // Ignore event names ( general and single )
-                          , debugFlag  = false 
+                          , debugFlag  = false
                           , debugHeader = ''
                           ;
                       /**
@@ -674,7 +948,7 @@
                        * If 'fx' is provided, only that specific function will be removed from the event.
                        * If 'fx' is not provided, all functions related to the event will be removed.
                        * Works with both regular and single events.
-                       * 
+                       *
                        * @param {string|Symbol} e - Name of the event.
                        * @param {function} [fx] - Optional. The specific function to be removed.
                        */
@@ -712,15 +986,16 @@
                               if ( header && (typeof header === 'string') )   debugHeader = header;
                           } // debug func.
                       /**
-                       * Triggers an event and executes all associated functions.
+                       * Triggers an event synchronously. Once subscribers run before regular
+                       * subscribers, followed by wildcard subscribers.
                        *
-                       * Exceptions thrown by individual subscribers are caught and
-                       * logged to `console.error` so that one misbehaving callback does
-                       * not abort the rest of the chain. The `STOP` return-string
-                       * contract is unchanged.
+                       * Subscriber exceptions are logged to console.error and do not abort
+                       * dispatch. A case-insensitive 'STOP' return from a regular subscriber
+                       * skips the remaining regular subscribers and wildcard delivery.
+                       * Return values from once and wildcard subscribers are ignored.
                        *
                        * @param {string|Symbol} e - Name of the event to be triggered.
-                       * @param {...*} [args] - Optional. Arguments to be passed to the callback functions.
+                       * @param {...*} [args] - Arguments to be passed to the subscribers.
                        * @returns void
                        */
                       function emit ( e, ...args ) {
@@ -745,6 +1020,7 @@
                                           let stopped = false;
                                           if ( name === '*' )   return   // 'emit("*")' iterates Reflect.ownKeys(scroll) which includes '*'; skip the meta-loop to avoid double-firing the wildcard
                                           if ( ignore.has(name) )   return
+                                          if ( !scroll[name] )   return   // An earlier broadcast callback may have removed this event or reset the bus
                                           scroll[name].every ( fn => {
                                                               const r = safeCall ( fn, args );
                                                               if ( typeof(r) !== 'string' )   return true
@@ -775,12 +1051,12 @@
                           } // emit func.
                       /**
                        * Enables again specified event.
-                       * 
+                       *
                        * @param {string|Symbol} e - Name of the event to be enabled again; the wildcard '*' is supported.
                        * @returns void
                        */
                       function start ( e ) {
-                              if ( e === '*' ) {  
+                              if ( e === '*' ) {
                                           ignore.clear ();
                                           return
                                   }
@@ -788,7 +1064,7 @@
                           } // start func.
                       /**
                        * Temporarily disables specified event.
-                       * 
+                       *
                        * @param {string|Symbol} e - Name of the event to be disabled; the wildcard '*' is supported.
                        * @returns void
                        */
@@ -806,7 +1082,7 @@
 
                       return {
                                     on    // Register a event
-                                  , once  // Register a single event 
+                                  , once  // Register a single event
                                   , off   // Unregister regular and single events
                                   , reset // Unregister all events
                                   , emit  // Trigger a event
@@ -1064,7 +1340,7 @@
 
   /**
    * Creates a computed reactive item that derives its value from `fn`. The
-   * value is lazy: `fn` runs once at construction (with the constructor's
+   * value is memoized: `fn` runs once at construction (with the constructor's
    * `args`), and again on each `.get()` only after the staleness check
    * (`isStale`) detects that an upstream state/computed actually changed,
    * or when the call's arguments differ from those of the cached evaluation.
@@ -1154,7 +1430,21 @@
                                   const needsRecompute = isStale ( rec ) || !sameArgs ( args, rec.cachedArgs );
                                   if ( needsRecompute ) {
                                               const oldValue = rec.value;
-                                              rec.value = rec.fn (...args);
+                                              // Clear the global call markers while `fn` runs: when this
+                                              // read happens inside an effect setup or a computed
+                                              // construction, the reads inside `fn` must not register
+                                              // that outer caller directly on our upstream states.
+                                              // Staleness is already propagated via `dependsOn`.
+                                              const callID   = l.callID;
+                                              const callType = l.callType;
+                                              l.callID   = null;
+                                              l.callType = null;
+                                              try {
+                                                          rec.value = rec.fn (...args);
+                                                  } finally {
+                                                          l.callID   = callID;
+                                                          l.callType = callType;
+                                                  }
                                               rec.dirty = false;
                                               rec.cachedArgs = args;
                                               // Refresh the seen-versions AFTER fn runs so any
@@ -1202,12 +1492,12 @@
    *
    * @returns {Object} A signals API with the three primitives:
    *  - `state(initialValue, validation?)` — create a reactive cell.
-   *  - `computed(fn, ...args)` — create a derived, lazy reactive value.
+   *  - `computed(fn, ...args)` — create a derived, memoized reactive value.
    *  - `effect(relations, fn, ...args)` — register a side effect on the
    *    given relations.
    * @example
-   *   const signals = require ( '@peter.naydenov/signals' )
-   *   const h = signals ()
+   *   import signal from '@peter.naydenov/signals'
+   *   const h = signal ()
    *   const count = h.state ( 0 )
    *   h.effect ( [count], () => console.log ( 'count changed' ) )
    *   count.set ( 1 )     // -> "count changed"
@@ -1260,7 +1550,7 @@
           let kList = k.split ( '/' );
           location = k;
           if ( kList.length > 1 ) {
-                      key = k[0];
+                      key = kList[0];
                       ext = kList.slice ( 1 ).join ( '/' );
               }
           else {
@@ -1269,6 +1559,19 @@
               }
           return { key, ext, location }
   } // readKey func.
+
+  function saveApiResult ( dependencies, store, location, data ) {
+      // *** Saves API response as a store record. Records in signal stores are signals
+      const { db, walk, signalNest, signalStores } = dependencies;
+
+      if ( !db[store] )   db[store] = {};
+      if ( !signalStores.includes ( store ) ) {
+                  db[store][location] = data;
+                  return
+          }
+      if ( db[store].hasOwnProperty ( location ) )   db[store][location].set ( walk({data}) );
+      else                                           db[store][location] = signalNest.state ( walk({data}) );
+  } // saveApiResult func.
 
   function getData ( dependencies ) {
       const {
@@ -1321,10 +1624,10 @@
                       if ( !existingStore )   db[store] = {};
                       if ( !cache ) {
                                   if ( apiDB[store] && apiDB[store][key] ) {   // When api method exists
-                                                  Promise.resolve (apiDB[store][key](...args))   // store -> api name, data -> api method, args -> method arguments
+                                                  new Promise ( resolve => resolve ( apiDB[store][key](...args) ))   // store -> api name, data -> api method, args -> method arguments
                                                           .then ( r => {
                                                                       if ( withCache ) {
-                                                                              db[store][location] = r;
+                                                                              saveApiResult ( dependencies, store, location, r );
                                                                               if ( ttl ) {  
                                                                                       const timeoutID = timeouts[ PID ];
                                                                                       if ( timeoutID )   clearTimeout ( timeoutID ); 
@@ -1334,11 +1637,11 @@
                                                                       if ( interval ) {
                                                                               const activeInterval = intervals [ PID ];
                                                                               if ( activeInterval )   clearTimeout ( activeInterval );
-                                                                              intervals[ PID ] = setTimeout ( () => eBus.emit ( 'update', arguments ) , interval );  
+                                                                              intervals[ PID ] = setTimeout ( () => eBus.emit ( 'update', [ [k, store], ...args ] ) , interval );  
                                                                           }
                                                                       eBus.emit ( store, location, undefined, walk({data:r}));
                                                                       task.done ( walk({data:r})  );
-                                                              });
+                                                              }, err => task.cancel ( err ));
                                                   return task.promise
                                       }
                                   return  null 
@@ -1393,7 +1696,7 @@
                       if ( ttl ) {  
                                   const timeoutID = timeouts[ PID ];
                                   if ( timeoutID )   clearTimeout ( timeoutID );
-                                  timeouts[ ID ] = setTimeout ( () => delete db[store][location], ttl );
+                                  timeouts[ PID ] = setTimeout ( () => delete db[store][location], ttl );
                           }
                       return true
               } // else !isValid
@@ -1401,10 +1704,6 @@
 
   function setComputed ( dependencies ) {
       const { signalStores, db, signalNest } = dependencies;
-      signalStores.reduce ( (res,name) => {
-                      res[name] = db[name];
-                      return res
-                  }, {});
 
       return ([k,store='default'], fn, ...args ) => {
                   if ( !signalStores.includes ( store ) ) { 
@@ -1476,11 +1775,16 @@
   }} // setUpdate func.
 
   function removeUpdates ( updateRequest, intervals, store ) {
+          // Keys are formatted as `${store}/${key}`
+          const prefix = `${store}/`;
           Object.keys ( updateRequest ).forEach ( k => {
-                      if ( k.includes(store) )   delete updateRequest[k];
+                      if ( k.startsWith(prefix) )   delete updateRequest[k];
               });
           Object.keys ( intervals ).forEach  ( k => {
-                      if ( k.includes(store) )   clearTimeout ( intervals[k] );
+                      if ( k.startsWith(prefix) ) {
+                                  clearTimeout ( intervals[k] );
+                                  delete intervals[k];
+                          }
               });
   } // removeUpdates func.
 
@@ -1501,12 +1805,13 @@
     } = dependencies;
 
   return function updateData ( [k, store], ...args) {
-          const { key, location } = readKey ( k )
+          const 
+                { key, location } = readKey ( k )
               , task = askForPromise ()
               , ID = `${store}/${key}`
               , PID = `${store}/${location}`
-              ; !noCacheRequest.has ( ID )
-              ; const dummy = dummyRequest[ID]
+              , withCache = !noCacheRequest.has ( ID )
+              , dummy = dummyRequest[ID]
               , interval = updateRequest[ID] || false
               , ttl = ttlRequest [ID]
               ;
@@ -1518,23 +1823,24 @@
               }
               
           if ( dummy ) {
-                      dummy ().then ( () =>  task.done ()   );
+                      Promise.resolve ( dummy instanceof Function ? dummy () : dummy ).then ( () =>  task.done ()   );
                       return task.promise
               }
 
           if ( apiDB[store] && apiDB[store][key] ) {   // When api method exists
-                                  Promise.resolve ( apiDB[store][key](args) )   // store -> api name, data -> api method, args -> method arguments
+                                  new Promise ( resolve => resolve ( apiDB[store][key](...args) ))   // store -> api name, data -> api method, args -> method arguments
                                           .then ( r => {
-                                                      db[store][location] = r;
-                                                      if ( ttl ) {  
-                                                              const timeoutID = timeouts[ PID ];
-                                                              if ( timeoutID )   clearTimeout ( timeoutID ); 
-                                                              timeouts[ PID ] =  setTimeout ( () => delete db[store][location], ttl );
+                                                      if ( withCache ) {
+                                                              saveApiResult ( dependencies, store, location, r );
+                                                              if ( ttl ) {  
+                                                                      const timeoutID = timeouts[ PID ];
+                                                                      if ( timeoutID )   clearTimeout ( timeoutID ); 
+                                                                      timeouts[ PID ] =  setTimeout ( () => delete db[store][location], ttl );
+                                                                  }
                                                           }
-                                                      
                                                       eBus.emit ( store, location, undefined, walk({data:r}));
                                                       task.done ();
-                                              });
+                                              }, err => task.cancel ( err ));
               }
           else   task.done ();
           return task.promise

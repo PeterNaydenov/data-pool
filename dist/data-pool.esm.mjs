@@ -8,7 +8,7 @@ function readKey ( k ) {
         let kList = k.split ( '/' );
         location = k;
         if ( kList.length > 1 ) {
-                    key = k[0];
+                    key = kList[0];
                     ext = kList.slice ( 1 ).join ( '/' );
             }
         else {
@@ -17,6 +17,19 @@ function readKey ( k ) {
             }
         return { key, ext, location }
 } // readKey func.
+
+function saveApiResult ( dependencies, store, location, data ) {
+    // *** Saves API response as a store record. Records in signal stores are signals
+    const { db, walk, signalNest, signalStores } = dependencies;
+
+    if ( !db[store] )   db[store] = {};
+    if ( !signalStores.includes ( store ) ) {
+                db[store][location] = data;
+                return
+        }
+    if ( db[store].hasOwnProperty ( location ) )   db[store][location].set ( walk({data}) );
+    else                                           db[store][location] = signalNest.state ( walk({data}) );
+} // saveApiResult func.
 
 function getData ( dependencies ) {
     const {
@@ -69,10 +82,10 @@ return function getData ( ks,  ...args ) {
                     if ( !existingStore )   db[store] = {};
                     if ( !cache ) {
                                 if ( apiDB[store] && apiDB[store][key] ) {   // When api method exists
-                                                Promise.resolve (apiDB[store][key](...args))   // store -> api name, data -> api method, args -> method arguments
+                                                new Promise ( resolve => resolve ( apiDB[store][key](...args) ))   // store -> api name, data -> api method, args -> method arguments
                                                         .then ( r => {
                                                                     if ( withCache ) {
-                                                                            db[store][location] = r;
+                                                                            saveApiResult ( dependencies, store, location, r );
                                                                             if ( ttl ) {  
                                                                                     const timeoutID = timeouts[ PID ];
                                                                                     if ( timeoutID )   clearTimeout ( timeoutID ); 
@@ -82,11 +95,11 @@ return function getData ( ks,  ...args ) {
                                                                     if ( interval ) {
                                                                             const activeInterval = intervals [ PID ];
                                                                             if ( activeInterval )   clearTimeout ( activeInterval );
-                                                                            intervals[ PID ] = setTimeout ( () => eBus.emit ( 'update', arguments ) , interval );  
+                                                                            intervals[ PID ] = setTimeout ( () => eBus.emit ( 'update', [ [k, store], ...args ] ) , interval );  
                                                                         }
                                                                     eBus.emit ( store, location, undefined, walk({data:r}));
                                                                     task.done ( walk({data:r})  );
-                                                            });
+                                                            }, err => task.cancel ( err ));
                                                 return task.promise
                                     }
                                 return  null 
@@ -141,7 +154,7 @@ function setData ( dependencies ) {
                     if ( ttl ) {  
                                 const timeoutID = timeouts[ PID ];
                                 if ( timeoutID )   clearTimeout ( timeoutID );
-                                timeouts[ ID ] = setTimeout ( () => delete db[store][location], ttl );
+                                timeouts[ PID ] = setTimeout ( () => delete db[store][location], ttl );
                         }
                     return true
             } // else !isValid
@@ -149,10 +162,6 @@ function setData ( dependencies ) {
 
 function setComputed ( dependencies ) {
     const { signalStores, db, signalNest } = dependencies;
-    signalStores.reduce ( (res,name) => {
-                    res[name] = db[name];
-                    return res
-                }, {});
 
     return ([k,store='default'], fn, ...args ) => {
                 if ( !signalStores.includes ( store ) ) { 
@@ -224,11 +233,16 @@ return function setUpdate ( [ k, store], interval ) {
 }} // setUpdate func.
 
 function removeUpdates ( updateRequest, intervals, store ) {
+        // Keys are formatted as `${store}/${key}`
+        const prefix = `${store}/`;
         Object.keys ( updateRequest ).forEach ( k => {
-                    if ( k.includes(store) )   delete updateRequest[k];
+                    if ( k.startsWith(prefix) )   delete updateRequest[k];
             });
         Object.keys ( intervals ).forEach  ( k => {
-                    if ( k.includes(store) )   clearTimeout ( intervals[k] );
+                    if ( k.startsWith(prefix) ) {
+                                clearTimeout ( intervals[k] );
+                                delete intervals[k];
+                        }
             });
 } // removeUpdates func.
 
@@ -249,12 +263,13 @@ function updateData ( dependencies ) {
   } = dependencies;
 
 return function updateData ( [k, store], ...args) {
-        const { key, location } = readKey ( k )
+        const 
+              { key, location } = readKey ( k )
             , task = askForPromise ()
             , ID = `${store}/${key}`
             , PID = `${store}/${location}`
-            ; !noCacheRequest.has ( ID )
-            ; const dummy = dummyRequest[ID]
+            , withCache = !noCacheRequest.has ( ID )
+            , dummy = dummyRequest[ID]
             , interval = updateRequest[ID] || false
             , ttl = ttlRequest [ID]
             ;
@@ -266,23 +281,24 @@ return function updateData ( [k, store], ...args) {
             }
             
         if ( dummy ) {
-                    dummy ().then ( () =>  task.done ()   );
+                    Promise.resolve ( dummy instanceof Function ? dummy () : dummy ).then ( () =>  task.done ()   );
                     return task.promise
             }
 
         if ( apiDB[store] && apiDB[store][key] ) {   // When api method exists
-                                Promise.resolve ( apiDB[store][key](args) )   // store -> api name, data -> api method, args -> method arguments
+                                new Promise ( resolve => resolve ( apiDB[store][key](...args) ))   // store -> api name, data -> api method, args -> method arguments
                                         .then ( r => {
-                                                    db[store][location] = r;
-                                                    if ( ttl ) {  
-                                                            const timeoutID = timeouts[ PID ];
-                                                            if ( timeoutID )   clearTimeout ( timeoutID ); 
-                                                            timeouts[ PID ] =  setTimeout ( () => delete db[store][location], ttl );
+                                                    if ( withCache ) {
+                                                            saveApiResult ( dependencies, store, location, r );
+                                                            if ( ttl ) {  
+                                                                    const timeoutID = timeouts[ PID ];
+                                                                    if ( timeoutID )   clearTimeout ( timeoutID ); 
+                                                                    timeouts[ PID ] =  setTimeout ( () => delete db[store][location], ttl );
+                                                                }
                                                         }
-                                                    
                                                     eBus.emit ( store, location, undefined, walk({data:r}));
                                                     task.done ();
-                                            });
+                                            }, err => task.cancel ( err ));
             }
         else   task.done ();
         return task.promise

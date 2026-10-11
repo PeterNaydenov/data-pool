@@ -18,91 +18,96 @@
  *
  * @returns {DataPoolAPI} The data-pool API object with methods for data management.
  */
+export type KeyRequest = [key: string, store?: string];
 export type DataPoolAPI = {
     /**
-     * (): string[]} list - Returns list of all existing stores.
+     * - Returns list of all existing stores.
      */
-    : Function;
+    list: () => string[];
     /**
-     * (string|Array): boolean} has - Checks if store or store-key exists.
+     * - Checks if store or store-key exists.
      */
-    : Function;
+    has: (request: string | KeyRequest | KeyRequest[]) => boolean;
     /**
-     * (Array): any} get - Returns requested data or fetches from API.
+     * - Returns requested data or fetches from API.
      */
-    : Function;
+    get: (request: KeyRequest | KeyRequest[], ...args: any[]) => any;
     /**
-     * (Array, any, function?): boolean} set - Creates or updates a data record.
+     * - Creates or updates a data record.
      */
-    : Function;
+    set: (request: KeyRequest, data: any, validationFn?: (data: any) => boolean) => boolean;
     /**
-     * (Array, function): void} setComputed - Creates a computed property in signal stores.
+     * - Creates a computed property in signal stores.
      */
-    : Function;
+    setComputed: (request: KeyRequest, fn: (...args: any[]) => any, ...args: any[]) => boolean;
     /**
-     * (function): void} setEffect - Creates a signal effect.
+     * - Creates a signal effect.
      */
-    : Function;
+    setEffect: (request: KeyRequest | KeyRequest[], fn: (...args: any[]) => any, ...args: any[]) => void;
     /**
-     * (string|string[]): void} setSignalStore - Defines stores as signal stores.
+     * - Defines stores as signal stores. Returns list of all signal stores.
      */
-    : Function;
+    setSignalStore: (stores: string | string[]) => string[];
     /**
-     * (string, Object): void} importStore - Adds data as a store.
+     * - Adds data as a store.
      */
-    : Function;
+    importStore: (store: string, data: Record<string, any>) => void;
     /**
-     * (string): Object|null} exportStore - Exports store as an object.
+     * - Exports store as an object.
      */
-    : Function;
+    exportStore: (store: string) => Record<string, any> | null;
     /**
-     * (string, function): void} on - Listens for store changes.
+     * - Listens for store changes.
      */
-    : Function;
+    on: (event: string, fn: (...args: any[]) => any) => void;
     /**
-     * (Object): void} addApi - Associates APIs with data-pool.
+     * - Associates APIs with data-pool.
      */
-    : Function;
+    addApi: (apis: Record<string, any>) => void;
     /**
-     * (string): void} removeApi - Removes API associations.
+     * - Removes API associations.
      */
-    : Function;
+    removeApi: (names: string) => void;
     /**
-     * (Array, number): void} setUpdate - Sets recurring updates for API records.
+     * - Sets recurring updates for API records.
      */
-    : Function;
+    setUpdate: (request: KeyRequest, interval: number) => void;
     /**
-     * (Array): void} removeUpdate - Removes recurring updates.
+     * - Removes recurring updates.
      */
-    : Function;
+    removeUpdate: (request: KeyRequest) => void;
     /**
-     * (Array, number): void} setTTL - Sets TTL for a record.
+     * - Requests fresh data from the related API.
      */
-    : Function;
+    update: (request: KeyRequest, ...args: any[]) => Promise<void>;
     /**
-     * (Array): void} removeTTL - Removes TTL.
+     * - Sets TTL for a record.
      */
-    : Function;
+    setTTL: (request: KeyRequest, ttl: number) => void;
     /**
-     * (Array, function): void} setDummy - Sets dummy data source.
+     * - Removes TTL.
      */
-    : Function;
+    removeTTL: (request: KeyRequest) => void;
     /**
-     * (Array): void} removeDummy - Removes dummy data source.
+     * - Sets dummy data source. Functions are called on every request.
      */
-    : Function;
+    setDummy: (request: KeyRequest, dummy: any) => void;
     /**
-     * (Array): void} setNoCache - Sets no-cache for a record.
+     * - Removes dummy data source.
      */
-    : Function;
+    removeDummy: (request: KeyRequest) => void;
     /**
-     * (Array): void} removeNoCache - Removes no-cache setting.
+     * - Sets no-cache for a record.
      */
-    : Function;
+    setNoCache: (request: KeyRequest) => void;
     /**
-     * (string?|Array?): void} flush - Flushes data from stores.
+     * - Removes no-cache setting.
      */
-    : Function;
+    removeNoCache: (request: KeyRequest) => void;
+    /**
+     * - Flushes data from stores.
+     */
+    flush: (target?: string | [key?: string | null, store?: string]) => void;
 };
 /**
  * Creates a new data-pool instance.

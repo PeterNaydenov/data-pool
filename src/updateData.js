@@ -1,3 +1,7 @@
+import saveApiResult from './saveApiResult.js'
+
+
+
 function updateData ( dependencies ) {
     const {
         db
@@ -33,23 +37,24 @@ return function updateData ( [k, store], ...args) {
             }
             
         if ( dummy ) {
-                    dummy ().then ( () =>  task.done ()   )
+                    Promise.resolve ( dummy instanceof Function ? dummy () : dummy ).then ( () =>  task.done ()   )
                     return task.promise
             }
 
         if ( apiDB[store] && apiDB[store][key] ) {   // When api method exists
-                                Promise.resolve ( apiDB[store][key](args) )   // store -> api name, data -> api method, args -> method arguments
+                                new Promise ( resolve => resolve ( apiDB[store][key](...args) ))   // store -> api name, data -> api method, args -> method arguments
                                         .then ( r => {
-                                                    db[store][location] = r
-                                                    if ( ttl ) {  
-                                                            const timeoutID = timeouts[ PID ];
-                                                            if ( timeoutID )   clearTimeout ( timeoutID ) 
-                                                            timeouts[ PID ] =  setTimeout ( () => delete db[store][location], ttl )
+                                                    if ( withCache ) {
+                                                            saveApiResult ( dependencies, store, location, r )
+                                                            if ( ttl ) {  
+                                                                    const timeoutID = timeouts[ PID ];
+                                                                    if ( timeoutID )   clearTimeout ( timeoutID ) 
+                                                                    timeouts[ PID ] =  setTimeout ( () => delete db[store][location], ttl )
+                                                                }
                                                         }
-                                                    
                                                     eBus.emit ( store, location, undefined, walk({data:r}))
                                                     task.done ()
-                                            })
+                                            }, err => task.cancel ( err ))
             }
         else   task.done ()
         return task.promise

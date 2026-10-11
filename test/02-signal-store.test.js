@@ -169,4 +169,22 @@ it ( 'Set and execute a effect', () => {
 }) // it set and execute a effect
 
 
+
+it ( 'API results in signal stores', async () => {
+        const pool = dataPool ();
+        let counter = 0;
+        pool.setSignalStore ( 'user' )
+        pool.addApi ({ user: { getCounter: () => ++counter }})
+
+        expect ( await pool.get ( ['getCounter', 'user'] )).toBe ( 1 )
+        expect ( pool.get ( ['getCounter', 'user'] )).toBe ( 1 )   // Cached record is a signal
+
+        let effectCalls = 0;
+        pool.setEffect ( ['getCounter', 'user'], () => effectCalls++ )
+        await pool.update ( ['getCounter', 'user'] )
+        expect ( pool.get ( ['getCounter', 'user'] )).toBe ( 2 )
+        expect ( effectCalls ).toBe ( 1 )   // Update changes the existing signal
+}) // it API results in signal stores
+
+
 }) // describe

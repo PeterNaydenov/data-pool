@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import dataPool      from '../src/main.js';
 import askForPromise from 'ask-for-promise';
 
@@ -426,5 +426,106 @@ it ( 'Flush', () => new Promise ( done => {
                 done ()
             })
 })) // it flush
+
+
+
+it ( 'API request with key extension', async () => {
+    const pool = dataPool ();
+    pool.addApi ({ product: { getProduct: ( id ) => ({ id }) }})
+
+    // Key 'getProduct/12' calls API method 'getProduct' and keeps the result under 'getProduct/12'
+    const r12 = await pool.get ( ['getProduct/12', 'product'], 12 )
+    const r34 = await pool.get ( ['getProduct/34', 'product'], 34 )
+    expect ( r12 ).toEqual ({ id: 12 })
+    expect ( r34 ).toEqual ({ id: 34 })
+    expect ( pool.get ( ['getProduct/12', 'product'] )).toEqual ({ id: 12 })
+}) // it API request with key extension
+
+
+
+it ( 'Update sends arguments to API method', async () => {
+    const pool = dataPool ();
+    let received = [];
+    pool.addApi ({ user: { getDetails: ( ...args ) => { received = args; return args.length } }})
+
+    await pool.update ( ['getDetails', 'user'], 'a', 'b' )
+    expect ( received ).toEqual ([ 'a', 'b' ])
+    expect ( pool.get ( ['getDetails', 'user'] )).toBe ( 2 )
+}) // it Update sends arguments to API method
+
+
+
+it ( 'Update respects no-cache setting', async () => {
+    const pool = dataPool ();
+    pool.addApi ({ user: { getDetails: () => 'fresh' }})
+    pool.setNoCache ( ['getDetails', 'user'] )
+
+    await pool.update ( ['getDetails', 'user'] )
+    expect ( pool.has ( ['getDetails', 'user'] )).toBe ( false )
+}) // it Update respects no-cache setting
+
+
+
+it ( 'Remove API keeps updates of APIs with similar names', () => {
+    vi.useFakeTimers ()
+    const pool = dataPool ();
+    let user = 0, superuser = 0;
+    pool.addApi ({
+                      user      : { getCounter: () => user++      }
+                    , superuser : { getCounter: () => superuser++ }
+                })
+    pool.setUpdate ( ['getCounter', 'user'], 10 )
+    pool.setUpdate ( ['getCounter', 'superuser'], 10 )
+    pool.update ( ['getCounter', 'user'] )
+    pool.update ( ['getCounter', 'superuser'] )
+
+    pool.removeApi ( 'user' )
+    vi.advanceTimersByTime ( 35 )
+    vi.useRealTimers ()
+    expect ( user      ).toBe ( 1 )   // Initial call only
+    expect ( superuser ).toBe ( 4 )   // Initial call + 3 updates
+}) // it Remove API keeps updates of APIs with similar names
+
+
+
+it ( 'Interval updates for a list of requested keys', async () => {
+    vi.useFakeTimers ()
+    const pool = dataPool ();
+    const calls = { a: 0, b: 0 };
+    pool.addApi ({ API: {
+                          a : () => ++calls.a
+                        , b : () => ++calls.b
+                }})
+    pool.setUpdate ( ['a', 'API'], 10 )
+    pool.setUpdate ( ['b', 'API'], 10 )
+    await Promise.all ( pool.get ([ ['a', 'API'], ['b', 'API'] ]) )
+
+    await vi.advanceTimersByTimeAsync ( 25 )
+    vi.useRealTimers ()
+    expect ( calls ).toEqual ({ a: 3, b: 3 })
+    expect ( pool.get ([ 'a,b', 'API' ]) ).toEqual ([ 3, 3 ])
+    pool.removeApi ( 'API' )
+}) // it Interval updates for a list of requested keys
+
+
+
+it ( 'Rejected API request rejects the result', async () => {
+    const pool = dataPool ();
+    pool.addApi ({ user: { getDetails: () => Promise.reject ( new Error ( 'offline' )) }})
+
+    await expect ( pool.get ( ['getDetails', 'user'] )).rejects.toThrow ( 'offline' )
+    await expect ( pool.update ( ['getDetails', 'user'] )).rejects.toThrow ( 'offline' )
+    expect ( pool.has ( ['getDetails', 'user'] )).toBe ( false )
+}) // it Rejected API request rejects the result
+
+
+
+it ( 'API method that throws rejects the result', async () => {
+    const pool = dataPool ();
+    pool.addApi ({ user: { getDetails: () => { throw new Error ( 'broken' ) } }})
+
+    await expect ( pool.get ( ['getDetails', 'user'] )).rejects.toThrow ( 'broken' )
+    await expect ( pool.update ( ['getDetails', 'user'] )).rejects.toThrow ( 'broken' )
+}) // it API method that throws rejects the result
 
 }) // describe

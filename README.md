@@ -62,6 +62,7 @@ Now you are free to add and manipulate stores and data. For more details read th
 , removeTTL      : 'Remove a ttl record'
 , setUpdate      : 'Set recurring updates for specific API related record'
 , removeUpdate   : 'Remove recurring updates requests'
+, update         : 'Request fresh data from the related API'
 , setNoCache     : 'Specify store-key records that should not have cache'
 , removeNoCache  : 'Remove no cache setting per store-key'
 , flush          : 'Flush data from data-pool'
@@ -173,8 +174,8 @@ pool.get ( [ 'name,age,height', 'demo' ] )
 
 
 ### pool.addApi
-Register api in data-pool as source of information. Api name will become a store name and api methods will become keys. Key as a tuple represents methods that can return more that one result and records will need specification. 
-For example - key:[ getProduct, 2443 ]. getProduct can return all items in the system, but extension specifies the exact product ID.
+Register api in data-pool as source of information. Api name will become a store name and api methods will become keys. Key with extension represents methods that can return more that one result and records will need specification. 
+For example - key:'getProduct/2443'. getProduct can return all items in the system, but extension specifies the exact product ID.
 
 ```js
  pool.addApi ( apiList )
@@ -198,6 +199,19 @@ pool.addApi ({
 // userApi has method 'getDetails'. Here is an example how we can call that method
 let r = pool.get ( [ 'getDetails', 'user'] )
 // r will contain result of userAPI.getDetails()
+
+// Arguments after the request are passed to the api method
+let product = await pool.get ( [ 'getProduct/2443', 'product'], 2443 )
+// calls productAPI.getProduct ( 2443 ). Result is saved under key 'getProduct/2443'
+
+// If the api method throws or returns a rejected promise, the result of pool.get is rejected
+// with the same error and nothing is saved in the store.
+try {
+        await pool.get ( [ 'getDetails', 'user'] )
+    }
+catch ( err ) {
+        // handle the api error
+    }
 ```
 
 
@@ -225,7 +239,7 @@ Example:
 ```js
   pool.removeApi ( 'user' )
  // Will remove association with userAPI from prev. example
- let r = pool.getAsync ([ 'getDetails', 'user'] )
+ let r = pool.get ([ 'getDetails', 'user'] )
   // Relation to the api is removed but store still exists!
   // 1. If store 'user' has record for 'getDetails' -> will return the result
   // 2. If there is no record -> will return null.    
@@ -432,6 +446,26 @@ pool.removeUpdate ( [key, storeName] )
  *  - key: string(required). Data identifier;
  *  Returns: void
  */
+```
+
+
+
+### pool.update
+Request fresh data from the related api method and save it in the store. Works also when the record already exists in the store.
+
+```js
+pool.update ( [key, storeName], ...args )
+/**
+ *  Arguments:
+ *  - storeName: string(required). Name of the store;
+ *  - key: string(required). Data identifier;
+ *  - args: any(optional). Arguments for the api method;
+ *  Returns: Promise<void>. Resolved when the record is updated.
+ *           Rejected with the api error if the api method fails.
+ */
+
+await pool.update ( [ 'getProduct/2443', 'product'], 2443 )
+let product = pool.get ( [ 'getProduct/2443', 'product'] )
 ```
 
 

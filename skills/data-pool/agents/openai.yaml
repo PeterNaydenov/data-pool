@@ -1,0 +1,4 @@
+interface:
+  display_name: "Data-pool"
+  short_description: "Use Data-pool stores, API caching, and signals"
+  default_prompt: "Use $data-pool to integrate or debug @peter.naydenov/data-pool in this project."

@@ -1,0 +1,82 @@
+{
+  "skill_name": "data-pool",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Use @peter.naydenov/data-pool with a local product API. Cache products 12 and 34 separately, show that reading 12 again uses its cache, force a refresh of 12, and handle an API failure without losing its previous cached value. Provide runnable JavaScript with assertions and no network calls.",
+      "expected_output": "A working example that distinguishes API arguments, cache addresses, refresh completion, and rejected requests.",
+      "files": [],
+      "expectations": [
+        "Imports the package's default factory and creates a pool.",
+        "Uses addresses such as ['getProduct/12', 'product'] and forwards 12 as a separate API argument.",
+        "Uses distinct locations for the two products and checks the API call count on a cache hit.",
+        "Awaits pool.update(address, id) for completion, then reads the refreshed value with pool.get(address).",
+        "Catches or asserts the original API rejection and checks that the previous cached record remains available."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "My data-pool contains a cached display name. I need that name, two uncached API records from different stores, and one missing ordinary record in a single batch read. Return all resolved results in order and explain why awaiting pool.get(batch) alone is insufficient. Use local fake APIs.",
+      "expected_output": "A runnable mixed batch using Promise.all around the array returned by pool.get.",
+      "files": [],
+      "expectations": [
+        "Uses an array of [key, store] tuples and preserves request order.",
+        "Aggregates with Promise.all(pool.get(batch)) rather than awaiting the returned array alone.",
+        "Produces the cached value, both resolved API values, and null for the missing record.",
+        "Does not assume that a comma-separated key list or batch returns a single promise."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Create a reactive cart with @peter.naydenov/data-pool: quantity 2, unit price 10, and a computed total. Record a message whenever quantity changes, passing a message sink as an extra effect argument. Change quantity to 3 and verify the total and the message. Do not introduce a UI framework.",
+      "expected_output": "A signal store with a computed total of 30 and one effect notification after the change.",
+      "files": [],
+      "expectations": [
+        "Declares the cart as a signal store before populating it.",
+        "Reads raw signals with .get() inside the computed callback's store context.",
+        "Registers the effect only after its watched signal exists.",
+        "Uses explicitly supplied effect arguments rather than assuming an event or changed values are injected.",
+        "Reads plain values through pool.get and verifies the recomputed total and effect call."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Configure a data-pool API method getStatus so its keyed records use a 1000 ms TTL and refresh every 500 ms. Start a request for getStatus/server-a with server-a as the API argument, and show teardown for that request and for the entire API. Explain whether removeTTL or flush cancels existing timers. Use a local fake API.",
+      "expected_output": "Correct method-level policies, a full record location for reads and cancellation, and an accurate timer lifecycle explanation.",
+      "files": [],
+      "expectations": [
+        "Configures TTL and polling using the base method key and an explicit store name, with milliseconds as units.",
+        "Starts the schedule through an API-backed get or update, forwarding the server argument separately.",
+        "Uses removeUpdate(['getStatus/server-a', store]) for the record's active timer and removeApi(store) for all API refresh timers.",
+        "Calls removeTTL with a tuple and states that it removes the policy without cancelling an already scheduled expiration.",
+        "Does not treat flush as disposal of APIs, policies, or timers, and cleans up any running polling example."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "A data-pool API method getCount has an existing cached value. Temporarily bypass caching, then restore caching without accidentally returning the old value. Also demonstrate a dummy source returning 0 for getCount/item-a and explain what arguments that dummy receives. Use a local fake API and assertions.",
+      "expected_output": "A correct no-cache transition and a function-based falsy dummy registered at the method key.",
+      "files": [],
+      "expectations": [
+        "Uses setNoCache and removeNoCache with the base method key and explicit store.",
+        "Accounts for the old cached entry surviving no-cache reads and refreshes or flushes the intended entry when restoring caching.",
+        "Registers a dummy factory such as () => 0 at ['getCount', store], which covers keyed locations for that method.",
+        "Explains that dummy factories receive no forwarded API arguments and their results are not saved to the backing store.",
+        "Removes the dummy using the same method-level tuple."
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Use data-pool to store an age that must always be a non-negative integer, including its initial value. Show rejection of an invalid initial value and an invalid later update. Explain whether supplying another validator to set replaces the first validator.",
+      "expected_output": "Explicit initial validation followed by a persistent data-pool validator for later writes.",
+      "files": [],
+      "expectations": [
+        "Validates before the first write because the write that registers a validator is not checked by it.",
+        "Registers the validator through pool.set and checks the boolean result of later writes.",
+        "Verifies that a rejected write preserves the previous data.",
+        "Explains that the first validator persists for the store and base key and is not replaced by later validator arguments.",
+        "Does not claim that importStore or API responses pass through the set validator."
+      ]
+    }
+  ]
+}

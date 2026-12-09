@@ -1,0 +1,38 @@
+[
+  {
+    "query": "Cache product API responses with @peter.naydenov/data-pool and refresh one product.",
+    "should_trigger": true
+  },
+  {
+    "query": "In data-pool, why does awaiting pool.get for multiple stores leave promises inside the result?",
+    "should_trigger": true
+  },
+  {
+    "query": "Add a computed value and setEffect to our @peter.naydenov/data-pool signal store.",
+    "should_trigger": true
+  },
+  {
+    "query": "Fix TTL cleanup in this data-pool library's src/getData.js and src/updateData.js.",
+    "should_trigger": true
+  },
+  {
+    "query": "Write a dummy source returning false for @peter.naydenov/data-pool.",
+    "should_trigger": true
+  },
+  {
+    "query": "Configure a PostgreSQL connection pool and set its idle timeout.",
+    "should_trigger": false
+  },
+  {
+    "query": "Explain how Git stores objects in its object database.",
+    "should_trigger": false
+  },
+  {
+    "query": "Add TTL-based caching to a Redis client; we do not use data-pool.",
+    "should_trigger": false
+  },
+  {
+    "query": "Build a computed total using Angular signals, without external state libraries.",
+    "should_trigger": false
+  }
+]

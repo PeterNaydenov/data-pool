@@ -2,6 +2,11 @@
 
 
 
+### 2.4.0 ( 2026-12-09)
+- [x] Adding an agent skill to the library;
+
+
+
 ### 2.3.0 ( 2026-10-11 )
 - [x] Fix: Type definitions were invalid. Rewritten for TypeScript 4.7+, with separate types for import and require;
 - [x] Fix: CommonJS build failed with "signals is not a function";

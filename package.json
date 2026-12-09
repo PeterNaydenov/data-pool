@@ -50,7 +50,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@peter.naydenov/notice": "^2.6.1",
+    "@peter.naydenov/notice": "^2.6.2",
     "@peter.naydenov/signals": "^1.5.1",
     "@peter.naydenov/walk": "^7.0.1",
     "ask-for-promise": "^3.2.0"

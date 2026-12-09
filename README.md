@@ -30,6 +30,23 @@ import dataPool from '@peter.naydenov/data-pool'
 
 
 
+## Agent skill
+
+A portable [Data-pool skill](skills/data-pool/SKILL.md) is available in
+`skills/data-pool/`. It teaches compatible coding agents the library's store,
+API-cache, TTL, polling, dummy-source, and signal APIs, including implementation
+details that are easy to miss.
+
+Install or copy the entire `skills/data-pool/` folder through your agent's skill
+installation mechanism so its references remain available. The core skill uses
+the shared [Agent Skills format](https://agentskills.io/specification), with
+optional Codex UI metadata in `agents/openai.yaml`; automatic discovery locations
+depend on the agent.
+
+The skill follows [Anthropic's skill authoring guidance](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices):
+a focused description, concise instructions, references loaded as needed, and
+behavioral and discovery evaluation cases in `skills/data-pool/evals/`.
+
 ## How to use it
 Create a `data-pool` instance:
 

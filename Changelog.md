@@ -2,6 +2,13 @@
 
 
 
+### 2.4.1 ( 2026-12-09)
+- [x] Dependency update. Ask-for-promise@3.2.2;
+- [x] Dependency update. @peter.naydenov/notice@2.6.2;
+- [x] Dependency update. @peter.naydenov/walk@7.0.2;
+
+
+
 ### 2.4.0 ( 2026-12-09)
 - [x] Adding an agent skill to the library;
 

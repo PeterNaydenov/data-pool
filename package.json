@@ -53,7 +53,7 @@
     "@peter.naydenov/notice": "^2.6.2",
     "@peter.naydenov/signals": "^1.5.1",
     "@peter.naydenov/walk": "^7.0.2",
-    "ask-for-promise": "^3.2.0"
+    "ask-for-promise": "^3.2.2"
   },
   "overrides": {
     "diff": "^5.2.0",
